@@ -21,7 +21,7 @@ local gethui = gethui or function()
 end
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local Version = "1.0.1"
+local Version = loadstring(game:HttpGet("https://raw.githubusercontent.com/Zynkore/Hub/refs/heads/main/Modules/Shared/Lib/Obsidian/Version.luau"))()
 local Mouse = cloneref(LocalPlayer:GetMouse())
 
 local Labels = {}
