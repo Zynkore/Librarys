@@ -9387,22 +9387,17 @@ do
 
             for _, Key in Keys do
                 local RawValue = Values[Key]
-
                 if IsDropdownDivider(RawValue) then
-                    if not IsDictionary then
-                        local Title = RawValue.Title and tostring(RawValue.Title) or nil
-
-                        table.insert(Groups, {
-                            Divider = {
-                                IsDivider = true,
-                                Title = Title,
-                                FormattedValue = Title or "",
-                            },
-                            Items = {},
-                        })
-                    end
-
-                    continue
+                    local Title = RawValue.Title and tostring(RawValue.Title) or nil
+	                table.insert(Groups, {
+		                Divider = {
+			                IsDivider = true,
+			                Title = Title,
+		                	FormattedValue = Title or "",
+		                },
+	            	    Items = {},
+	                })
+	                continue
                 end
 
                 local Value = IsDictionary and Key or RawValue
