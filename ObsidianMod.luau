@@ -21,7 +21,7 @@ local gethui = gethui or function()
 end
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local Version = "1.0.0"
+local Version = "1.0.1"
 local Mouse = cloneref(LocalPlayer:GetMouse())
 
 local Labels = {}
@@ -9380,6 +9380,49 @@ do
 
             if not IsDictionary then
                 table.sort(Keys)
+            elseif Dropdown.SpecialType == "Player" then
+                local function GetPlayerOrder(Key)
+                    local RawValue = Values[Key]
+
+                    if IsDropdownDivider(RawValue) then
+                        local Title = string.lower(tostring(RawValue.Title or ""))
+
+                        if Title == "survivors" then
+                            return 1
+                        elseif Title == "killers" then
+                            return 3
+                        end
+
+                        return 5
+                    end
+
+                    if Key == "nil" then
+                        return 0
+                    end
+
+                    if typeof(Key) == "Instance" then
+                        local Team = Key:GetAttribute("team")
+
+                        if Team == "survivor" then
+                            return 2
+                        elseif Team == "killer" then
+                            return 4
+                        end
+                    end
+
+                    return 5
+                end
+
+                table.sort(Keys, function(A, B)
+                    local OrderA = GetPlayerOrder(A)
+                    local OrderB = GetPlayerOrder(B)
+
+                    if OrderA ~= OrderB then
+                        return OrderA < OrderB
+                    end
+
+                    return tostring(A) < tostring(B)
+                end)
             end
 
             local Groups = { { Items = {} } }
@@ -9884,14 +9927,19 @@ do
         function Dropdown:BuildDropdownList()
             StopDragSelect()
 
+            local CanvasPosition = MenuTable.Menu.CanvasPosition
+
             RecomputeFilteredEntries()
-
-            if MenuTable.Menu.CanvasPosition ~= Vector2.zero then
-                MenuTable.Menu.CanvasPosition = Vector2.zero
-            end
-
             Dropdown:RefreshPool()
             Dropdown:RecalculateListSize(#FilteredEntries)
+
+            local MaxY = math.max(0, MenuTable.Menu.AbsoluteCanvasSize.Y - MenuTable.Menu.AbsoluteSize.Y)
+            local MaxX = math.max(0, MenuTable.Menu.AbsoluteCanvasSize.X - MenuTable.Menu.AbsoluteSize.X)
+
+            MenuTable.Menu.CanvasPosition = Vector2.new(
+                math.clamp(CanvasPosition.X, 0, MaxX),
+                math.clamp(CanvasPosition.Y, 0, MaxY)
+            )
         end
 
         local EnsurePool = function()
