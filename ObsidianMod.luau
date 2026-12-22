@@ -21,6 +21,7 @@ local gethui = gethui or function()
 end
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local Version = "1.0.0"
 local Mouse = cloneref(LocalPlayer:GetMouse())
 
 local Labels = {}
@@ -16837,4 +16838,8 @@ function Library:Unload()
 end
 
 getgenv().Library = Library
+function Library:GetVersion()
+    return "Mod_" .. Version
+end
+
 return Library
