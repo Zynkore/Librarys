@@ -9969,6 +9969,53 @@ do
             Dropdown:RunChanged()
         end
 
+        function Dropdown:SetMulti(Value: boolean)
+            Value = Value == true
+
+            if Info.Multi == Value then
+                return
+            end
+
+            if Value then
+                Dropdown.Value = Dropdown.Value and { [Dropdown.Value] = true } or {}
+            else
+                local SelectedValue = nil
+                local IsDictionary = not IsSequentialArray(Dropdown.Values)
+
+                for Key, RawValue in Dropdown.Values do
+                    local EntryValue = IsDictionary and Key or RawValue
+
+                    if not IsDropdownDivider(RawValue) and Dropdown.Value[EntryValue] then
+                        SelectedValue = EntryValue
+                        break
+                    end
+                end
+
+                Dropdown.Value = SelectedValue
+            end
+
+            Info.Multi = Value
+            Dropdown.Multi = Value
+            Dropdown.DragSelect = Value and not Library.IsMobile and Info.DragSelect == true
+
+            if not Value then
+                StopDragSelect()
+            end
+
+            Dropdown:BuildDropdownList()
+            Dropdown:Display()
+
+            for _, Row in Pool do
+                Row:UpdateButton()
+            end
+
+            if not Dropdown.Disabled then
+                Library:UpdateDependencyBoxes()
+            end
+
+            Dropdown:RunChanged()
+        end
+
         function Dropdown:SetValues(Values)
             Dropdown.Values = Values
 
