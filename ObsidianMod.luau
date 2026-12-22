@@ -16882,7 +16882,7 @@ end
 
 getgenv().Library = Library
 function Library:GetVersion()
-    return "Mod_" .. Version
+    return "Mod_" .. tostring(Version)
 end
 
 return Library
