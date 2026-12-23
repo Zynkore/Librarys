@@ -8992,6 +8992,74 @@ do
             Info.AllowNull = true
         end
 
+        -- Normalize any Values format into a dictionary + explicit ordered key list.
+        -- Supported input formats (order is always kept for sequential arrays):
+        --   1) Sequential array of strings:           { "A", "B" }
+        --   2) Sequential array of {key, text}:       { {"id", "Label"}, ... }
+        --   3) Sequential array of {Value=, Text=}:   { {Value="id", Text="Label"}, ... }
+        --   4) Sequential array mixed with dividers:  { Divider, {"id","Label"}, ... }
+        --   5) Dictionary (key = id, value = text):   { ["id"] = "Label" }  (order best-effort)
+        local function NormalizeValues(ValuesTable)
+            local Normalized = {}
+            local Order = {}
+
+            if typeof(ValuesTable) ~= "table" then
+                return Normalized, Order
+            end
+
+            local function Push(Key, Raw)
+                if Key == nil then
+                    return
+                end
+                if Normalized[Key] == nil then
+                    table.insert(Order, Key)
+                end
+                Normalized[Key] = Raw
+            end
+
+            if IsSequentialArray(ValuesTable) then
+                for Index, Entry in ipairs(ValuesTable) do
+                    if IsDropdownDivider(Entry) then
+                        local DivKey = "_divider_" .. tostring(Index)
+                        Push(DivKey, Entry)
+                    elseif typeof(Entry) == "table" then
+                        -- {Value = "id", Text = "Label"} or {"id", "Label"}
+                        local Key = Entry.Value or Entry[1]
+                        local Text = Entry.Text or Entry[2] or Key
+                        if Key ~= nil then
+                            Push(Key, Text)
+                        end
+                    else
+                        -- plain string / number: value == display
+                        Push(Entry, Entry)
+                    end
+                end
+            else
+                -- Dictionary: keep pairs order as best-effort, but prefer array part first
+                local Seen = {}
+                for i = 1, #ValuesTable do
+                    if ValuesTable[i] ~= nil then
+                        Push(i, ValuesTable[i])
+                        Seen[i] = true
+                    end
+                end
+                for Key, Raw in pairs(ValuesTable) do
+                    if not Seen[Key] then
+                        Push(Key, Raw)
+                    end
+                end
+            end
+
+            return Normalized, Order
+        end
+
+        local function BuildValuesOrder(ValuesTable)
+            local _, Order = NormalizeValues(ValuesTable)
+            return Order
+        end
+
+        local InitialValues, InitialOrder = NormalizeValues(Info.Values)
+
         local Dropdown = {
             Connections = {},
             Destroyed = false,
@@ -8999,7 +9067,8 @@ do
             Text = typeof(Info.Text) == "string" and Info.Text or nil,
 
             Value = Info.Multi and {} or nil,
-            Values = Info.Values,
+            Values = InitialValues,
+            ValuesOrder = InitialOrder,
             DisabledValues = Info.DisabledValues,
             ValueImages = Info.ValueImages,
             FormatValue = Info.FormatValue,
@@ -9289,17 +9358,38 @@ do
             local FormatDisplayValue = Dropdown.FormatDisplayValue or Dropdown.FormatValue
 
             if Info.Multi then
-                for Key, RawValue in Dropdown.Values do
-                    local Value = IsDictionary and Key or RawValue
-
-                    if not IsDropdownDivider(RawValue) and Dropdown.Value[Value] then
-                        if not ValueImage then
-                            ValueImage = GetValueImage(Value, RawValue)
+                local Order = Dropdown.ValuesOrder
+                if Order and #Order > 0 then
+                    for _, Key in Order do
+                        local RawValue = Dropdown.Values[Key]
+                        if RawValue == nil then
+                            continue
                         end
+                        local Value = IsDictionary and Key or RawValue
 
-                        Str = Str
-                            .. (FormatDisplayValue and tostring(FormatDisplayValue(RawValue)) or tostring(RawValue))
-                            .. ", "
+                        if not IsDropdownDivider(RawValue) and Dropdown.Value[Value] then
+                            if not ValueImage then
+                                ValueImage = GetValueImage(Value, RawValue)
+                            end
+
+                            Str = Str
+                                .. (FormatDisplayValue and tostring(FormatDisplayValue(RawValue)) or tostring(RawValue))
+                                .. ", "
+                        end
+                    end
+                else
+                    for Key, RawValue in Dropdown.Values do
+                        local Value = IsDictionary and Key or RawValue
+
+                        if not IsDropdownDivider(RawValue) and Dropdown.Value[Value] then
+                            if not ValueImage then
+                                ValueImage = GetValueImage(Value, RawValue)
+                            end
+
+                            Str = Str
+                                .. (FormatDisplayValue and tostring(FormatDisplayValue(RawValue)) or tostring(RawValue))
+                                .. ", "
+                        end
                     end
                 end
 
@@ -9372,9 +9462,30 @@ do
             local SearchQuery = SearchBox and NormalizeSearch(LowerText(SearchBox.Text)) or ""
             local IsSearching = SearchQuery ~= ""
 
+            -- Prefer the captured insertion order so dictionary dropdowns (with
+            -- dividers / string keys) always appear in the order the user wrote.
             local Keys = {}
-            for Key in Values do
-                table.insert(Keys, Key)
+            if Dropdown.ValuesOrder and #Dropdown.ValuesOrder > 0 then
+                for _, Key in Dropdown.ValuesOrder do
+                    if Values[Key] ~= nil then
+                        table.insert(Keys, Key)
+                    end
+                end
+                -- Append any keys added later that are not yet in ValuesOrder
+                local InOrder = {}
+                for _, Key in Keys do
+                    InOrder[Key] = true
+                end
+                for Key in Values do
+                    if not InOrder[Key] then
+                        table.insert(Keys, Key)
+                        table.insert(Dropdown.ValuesOrder, Key)
+                    end
+                end
+            else
+                for Key in Values do
+                    table.insert(Keys, Key)
+                end
             end
 
             if not IsDictionary then
@@ -10060,7 +10171,9 @@ do
         end
 
         function Dropdown:SetValues(Values)
-            Dropdown.Values = Values
+            local Normalized, Order = NormalizeValues(Values)
+            Dropdown.Values = Normalized
+            Dropdown.ValuesOrder = Order
 
             local Changed = false
             if Info.Multi then
@@ -10093,18 +10206,31 @@ do
                 return
             end
 
+            if not Dropdown.ValuesOrder then
+                Dropdown.ValuesOrder = BuildValuesOrder(Dropdown.Values)
+            end
+
             local IsDictionary = not IsSequentialArray(Dropdown.Values)
             if IsDictionary then
                 if typeof(Values) == "string" then
+                    if Dropdown.Values[Values] == nil then
+                        table.insert(Dropdown.ValuesOrder, Values)
+                    end
                     Dropdown.Values[Values] = Values
 
                 elseif IsSequentialArray(Values) then
                     for _, Val in Values do
+                        if Dropdown.Values[Val] == nil then
+                            table.insert(Dropdown.ValuesOrder, Val)
+                        end
                         Dropdown.Values[Val] = Val
                     end
 
                 else
                     for Key, Val in Values do
+                        if Dropdown.Values[Key] == nil then
+                            table.insert(Dropdown.ValuesOrder, Key)
+                        end
                         Dropdown.Values[Key] = Val
                     end
                 end
@@ -10112,9 +10238,11 @@ do
                 if typeof(Values) == "table" then
                     for _, Val in Values do
                         table.insert(Dropdown.Values, Val)
+                        table.insert(Dropdown.ValuesOrder, #Dropdown.Values)
                     end
                 else
                     table.insert(Dropdown.Values, Values)
+                    table.insert(Dropdown.ValuesOrder, #Dropdown.Values)
                 end
             end
 
@@ -10224,14 +10352,50 @@ do
             end
 
             local IsDictionary = not IsSequentialArray(Dropdown.Values)
+            local Order = Dropdown.ValuesOrder or BuildValuesOrder(Dropdown.Values)
+
             local function ResolveOne(Candidate)
-                if IsDictionary then
-                    return Dropdown.Values[Candidate] ~= nil and Candidate or nil
+                if Candidate == nil then
+                    return nil
                 end
 
-                for _, Existing in Dropdown.Values do
-                    if Existing == Candidate then
-                        return Existing
+                -- 1) Exact key match (dictionary) or exact value match (array)
+                if IsDictionary then
+                    if Dropdown.Values[Candidate] ~= nil and not IsDropdownDivider(Dropdown.Values[Candidate]) then
+                        return Candidate
+                    end
+
+                    -- 2) Match by display text
+                    for Key, RawValue in Dropdown.Values do
+                        if not IsDropdownDivider(RawValue) and tostring(RawValue) == tostring(Candidate) then
+                            return Key
+                        end
+                    end
+
+                    -- 3) Numeric index into the ordered key list (1-based, skipping dividers)
+                    if typeof(Candidate) == "number" and Candidate >= 1 then
+                        local NonDividerIndex = 0
+                        for _, Key in Order do
+                            local Raw = Dropdown.Values[Key]
+                            if not IsDropdownDivider(Raw) then
+                                NonDividerIndex += 1
+                                if NonDividerIndex == Candidate then
+                                    return Key
+                                end
+                            end
+                        end
+                    end
+                else
+                    -- Sequential array: accept value or 1-based index
+                    if typeof(Candidate) == "number" and Dropdown.Values[Candidate] ~= nil
+                        and not IsDropdownDivider(Dropdown.Values[Candidate]) then
+                        return Dropdown.Values[Candidate]
+                    end
+
+                    for _, Existing in Dropdown.Values do
+                        if not IsDropdownDivider(Existing) and Existing == Candidate then
+                            return Existing
+                        end
                     end
                 end
 
@@ -10239,7 +10403,7 @@ do
             end
 
             local DefaultType = typeof(Default)
-            if DefaultType == "string" then
+            if DefaultType == "string" or DefaultType == "number" then
                 local Value = ResolveOne(Default)
                 if Value ~= nil then
                     table.insert(Resolved, Value)
@@ -10252,9 +10416,6 @@ do
                         table.insert(Resolved, Value)
                     end
                 end
-
-            elseif Dropdown.Values[Default] ~= nil and not IsDropdownDivider(Dropdown.Values[Default]) then
-                table.insert(Resolved, IsDictionary and Default or Dropdown.Values[Default])
             end
 
             return Resolved
@@ -16881,7 +17042,7 @@ end
 
 getgenv().Library = Library
 function Library:GetVersion()
-    return "Mod_1.0.1"
+    return "Mod_1.0.3"
 end
 
 return Library
