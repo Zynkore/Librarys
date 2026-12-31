@@ -4269,6 +4269,7 @@ do
 			Min = Info.Min;
 			Max = Info.Max;
 			Rounding = Info.Rounding;
+			Step = typeof(Info.Step) == "number" and Info.Step > 0 and Info.Step or nil;
 			MaxSize = 232;
 			Type = "Slider";
 			Visible = if typeof(Info.Visible) == "boolean" then Info.Visible else true;
@@ -4431,12 +4432,18 @@ do
 		end
 
 		local function Round(Value)
+			if Slider.Step then
+				Value = Slider.Min + math.floor(((Value - Slider.Min) / Slider.Step) + 0.5) * Slider.Step
+			end
+
 			if Slider.Rounding == 0 then
 				return math.floor(Value)
 			end
 
 			return tonumber(string.format("%." .. Slider.Rounding .. "f", Value))
 		end
+
+		Slider.Value = Round(Slider.Value)
 
 		function Slider:GetValueFromXScale(X)
 			return Round(Library:MapValue(X, 0, 1, Slider.Min, Slider.Max))
@@ -4445,16 +4452,16 @@ do
 		function Slider:SetMax(Value)
 			assert(Value > Slider.Min, "Max value cannot be less than the current min value.")
 
-			Slider.Value = math.clamp(Slider.Value, Slider.Min, Value)
 			Slider.Max = Value
+			Slider.Value = Round(math.clamp(Slider.Value, Slider.Min, Value))
 			Slider:Display()
 		end
 
 		function Slider:SetMin(Value)
 			assert(Value < Slider.Max, "Min value cannot be greater than the current max value.")
 
-			Slider.Value = math.clamp(Slider.Value, Value, Slider.Max)
 			Slider.Min = Value
+			Slider.Value = Round(math.clamp(Slider.Value, Value, Slider.Max))
 			Slider:Display()
 		end
 
@@ -4469,7 +4476,7 @@ do
 				return
 			end
 
-			Num = math.clamp(Num, Slider.Min, Slider.Max)
+			Num = Round(math.clamp(Num, Slider.Min, Slider.Max))
 
 			Slider.Value = Num
 			Slider:Display()
